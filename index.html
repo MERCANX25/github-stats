@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GitHub Stats | MERCANX25</title>
+
+  <!-- Chart.js kütüphanesi (CDN): kurulum gerektirmez -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <style>
+    /* ===== 1) Renk değişkenleri: tüm renkleri tek yerden yönetiriz ===== */
+    :root {
+      --bg: #0d1117;        /* sayfa arka planı (GitHub dark) */
+      --card: #161b22;      /* kart arka planı */
+      --border: #30363d;    /* kart kenarlığı */
+      --text: #e6edf3;      /* ana yazı */
+      --muted: #8b949e;     /* ikincil yazı */
+      --accent: #58a6ff;    /* vurgu rengi (linkler, başlık) */
+    }
+
+    /* ===== 2) Temel ayarlar ===== */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+      padding: 32px 16px;
+    }
+
+    /* İçeriği ortalayan ana kutu */
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    header h1 { font-size: 28px; }
+
+    /* Durum satırı + Yenile butonu (6. adım) */
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;   /* yazı solda, buton sağda */
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    #status       { color: var(--muted); }
+    #status.error { color: #f0883e; }   /* hata varsa turuncu */
+
+    #refresh {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 14px;
+      cursor: pointer;
+      font: inherit;
+      white-space: nowrap;
+    }
+    #refresh:hover:not(:disabled) { border-color: var(--accent); }
+    #refresh:disabled { opacity: 0.5; cursor: wait; }
+
+    /* ===== 3) Grid düzeni: profil solda, grafik sağda, repolar altta ===== */
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 2fr;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .card h2 {
+      font-size: 16px;
+      color: var(--accent);
+      margin-bottom: 12px;
+    }
+
+    /* Repo listesi tüm genişliği kaplasın */
+    .full { grid-column: 1 / -1; }
+
+    /* Veri gelene kadar görünen yer tutucu yazı */
+    .placeholder {
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    /* ===== Profil kartı (3. adım) ===== */
+    .profile-top {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 12px;
+    }
+
+    .avatar {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;              /* kare resmi daireye çevirir */
+      border: 2px solid var(--border);
+    }
+
+    .profile-name { font-size: 18px; font-weight: 600; }
+
+    .profile-login {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .profile-login:hover { color: var(--accent); }
+
+    .bio { margin-bottom: 14px; }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);   /* 3 eşit kutu */
+      gap: 8px;
+      text-align: center;
+    }
+
+    .stat {
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 8px 4px;
+    }
+    .stat strong { display: block; font-size: 20px; }
+    .stat span   { color: var(--muted); font-size: 12px; }
+
+    /* ===== Dil grafiği (4. adım) ===== */
+    .chart-wrap {
+      position: relative;     /* Chart.js boyutu bu kutuya göre ayarlar */
+      height: 260px;
+    }
+
+    /* ===== Top repolar (5. adım) ===== */
+    .repo-list {
+      display: grid;
+      /* Ekrana sığdığı kadar sütun aç, her biri en az 260px olsun */
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 12px;
+    }
+
+    .repo {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;     /* içerik alt alta */
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .repo:hover {
+      border-color: var(--accent);
+      transform: translateY(-2px); /* üzerine gelince hafif yukarı kalkar */
+    }
+
+    .repo-name {
+      color: var(--accent);
+      font-weight: 600;
+      text-decoration: none;
+      word-break: break-word;      /* uzun repo isimleri taşmasın */
+    }
+    .repo-name:hover { text-decoration: underline; }
+
+    .repo-desc {
+      color: var(--muted);
+      font-size: 14px;
+      margin: 6px 0 12px;
+      flex-grow: 1;                /* boşluğu doldur, meta satırı hep en altta kalsın */
+    }
+
+    .repo-meta {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .lang-dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 4px;
+    }
+
+    /* ===== 4) Responsive: telefonda tek sütun ===== */
+    @media (max-width: 700px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <header>
+      <h1>GitHub Stats Paneli</h1>
+      <div class="status-row">
+        <p id="status">Yükleniyor...</p>
+        <button id="refresh" type="button">↻ Yenile</button>
+      </div>
+    </header>
+
+    <main class="grid">
+      <!-- Profil kartı: 3. adımda dolacak -->
+      <section class="card" id="profile">
+        <h2>Profil</h2>
+        <p class="placeholder">Profil yükleniyor...</p>
+      </section>
+
+      <!-- Dil grafiği: 4. adımda Chart.js ile çizilecek -->
+      <section class="card" id="languages">
+        <h2>Dil Dağılımı</h2>
+        <p class="placeholder">Grafik yükleniyor...</p>
+      </section>
+
+      <!-- En popüler repolar: 5. adımda dolacak -->
+      <section class="card full" id="top-repos">
+        <h2>En Popüler Repolar</h2>
+        <p class="placeholder">Repolar yükleniyor...</p>
+      </section>
+    </main>
+
+  </div>
+
+  <script>
+    // ===== AYARLAR =====
+    const USERNAME = "MERCANX25";
+    const API = "https://api.github.com";
+
+    const CACHE_KEY = `gh-stats-${USERNAME}`;
+    const CACHE_TTL = 60 * 60 * 1000;             // 1 saat (milisaniye cinsinden)
+
+    // ===== 1) Tek bir URL'den JSON çeken yardımcı fonksiyon =====
+    async function getJSON(url) {
+      let response;
+      try {
+        response = await fetch(url);              // isteği gönder, cevabı bekle
+      } catch {
+        // fetch sadece AĞ hatasında buraya düşer (internet yok, DNS hatası...)
+        throw new Error("İnternet bağlantısı yok gibi görünüyor.");
+      }
+
+      if (response.ok) return response.json();    // 200-299: her şey yolunda
+
+      // --- Hata kodlarını anlaşılır mesajlara çevir ---
+      if (response.status === 404) {
+        throw new Error(`"${USERNAME}" adında bir GitHub kullanıcısı bulunamadı.`);
+      }
+
+      if (response.status === 403 || response.status === 429) {
+        // GitHub limitin ne zaman sıfırlanacağını header'da söyler (Unix zamanı, saniye)
+        const reset = response.headers.get("X-RateLimit-Reset");
+        const when = reset
+          ? new Date(reset * 1000).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+          : "bir süre sonra";
+        throw new Error(`GitHub istek limiti doldu. Saat ${when} civarı tekrar dene.`);
+      }
+
+      throw new Error(`GitHub beklenmeyen bir hata döndürdü (HTTP ${response.status}).`);
+    }
+
+    // ===== 6a) localStorage: cache'i oku =====
+    function readCache() {
+      try {
+        const raw = localStorage.getItem(CACHE_KEY);
+        return raw ? JSON.parse(raw) : null;      // { time, user, repos } ya da null
+      } catch {
+        return null;                              // bozuk veri / gizli sekme: cache yokmuş gibi davran
+      }
+    }
+
+    // ===== 6b) localStorage: cache'e yaz =====
+    function writeCache(user, repos) {
+      try {
+        const data = { time: Date.now(), user, repos };
+        localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+      } catch {
+        // Depolama doluysa ya da engelliyse sorun değil, sadece cache'lemeyiz
+      }
+    }
+
+    // ===== 6c) "5 dk önce" gibi göreli zaman yazısı =====
+    function timeAgo(timestamp) {
+      const minutes = Math.floor((Date.now() - timestamp) / 60000);
+      if (minutes < 1)  return "az önce";
+      if (minutes < 60) return `${minutes} dk önce`;
+      const hours = Math.floor(minutes / 60);
+      if (hours < 24)   return `${hours} saat önce`;
+      return `${Math.floor(hours / 24)} gün önce`;
+    }
+
+    // ===== 6d) Başlık altındaki durum satırı =====
+    function setStatus(text, isError = false) {
+      const el = document.getElementById("status");
+      el.textContent = text;
+      el.classList.toggle("error", isError);      // isError true ise class ekle, değilse kaldır
+    }
+
+    // Veriyi 3 karta birden çiz
+    function renderAll(user, repos) {
+      renderProfile(user);
+      renderLanguages(repos);
+      renderTopRepos(repos);
+    }
+
+    // ===== Güvenlik: metni HTML'e koymadan önce "zararsız" hale getir =====
+    function escapeHTML(text) {
+      const div = document.createElement("div");
+      div.textContent = text;          // textContent HTML'i çalıştırmaz, düz metin yazar
+      return div.innerHTML;            // < > & gibi karakterler &lt; &gt; &amp; olur
+    }
+
+    // ===== 3) Profil kartını doldur =====
+    function renderProfile(user) {
+      const box = document.getElementById("profile");
+
+      // Boş olabilecek alanlar için yedek değer (|| operatörü)
+      const name = user.name || user.login;
+      const bio  = user.bio  || "Henüz bio eklenmemiş.";
+
+      box.innerHTML = `
+        <h2>Profil</h2>
+
+        <div class="profile-top">
+          <img class="avatar" src="${user.avatar_url}" alt="${escapeHTML(name)} avatarı">
+          <div>
+            <div class="profile-name">${escapeHTML(name)}</div>
+            <a class="profile-login" href="${user.html_url}" target="_blank" rel="noopener">
+              @${escapeHTML(user.login)}
+            </a>
+          </div>
+        </div>
+
+        <p class="bio">${escapeHTML(bio)}</p>
+
+        <div class="stats">
+          <div class="stat"><strong>${user.public_repos}</strong><span>Repo</span></div>
+          <div class="stat"><strong>${user.followers}</strong><span>Takipçi</span></div>
+          <div class="stat"><strong>${user.following}</strong><span>Takip</span></div>
+        </div>
+      `;
+    }
+
+    // ===== 4a) Repolardaki dilleri say =====
+    function countLanguages(repos) {
+      const counts = {};                         // { "Python": 4, "C#": 2, ... }
+
+      for (const repo of repos) {
+        if (repo.fork) continue;                 // fork'ladığın repolar senin kodun değil, atla
+        const lang = repo.language || "Diğer";   // dili algılanmamış repolar
+        counts[lang] = (counts[lang] || 0) + 1;  // yoksa 0'dan başla, 1 ekle
+      }
+
+      // Objeyi diziye çevir ve çoktan aza sırala: [["Python",4], ["C#",2], ...]
+      return Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    }
+
+    // ===== 4b) Dil grafiğini çiz =====
+    const LANG_COLORS = {                        // GitHub'ın kendi dil renkleri
+      "Python": "#3572A5", "JavaScript": "#f1e05a", "Java": "#b07219",
+      "C#": "#178600", "C++": "#f34b7d", "HTML": "#e34c26", "CSS": "#663399",
+      "PHP": "#4F5D95", "Dart": "#00B4AB", "TypeScript": "#3178c6",
+      "Jupyter Notebook": "#DA5B0B", "MATLAB": "#e16737", "Diğer": "#8b949e"
+    };
+
+    let langChart = null;                        // çizilen grafiği sakla
+
+    function renderLanguages(repos) {
+      const box = document.getElementById("languages");
+      const data = countLanguages(repos);
+
+      if (data.length === 0) {
+        box.innerHTML = `<h2>Dil Dağılımı</h2><p class="placeholder">Gösterilecek repo yok.</p>`;
+        return;
+      }
+
+      // Chart.js'in çizeceği <canvas> alanını hazırla
+      box.innerHTML = `
+        <h2>Dil Dağılımı</h2>
+        <div class="chart-wrap"><canvas id="langChart"></canvas></div>
+      `;
+
+      const labels = data.map(([lang]) => lang);          // ["Python", "C#", ...]
+      const values = data.map(([, count]) => count);      // [4, 2, ...]
+      const colors = labels.map(l => LANG_COLORS[l] || "#6e7681");
+
+      // "Yenile"ye basınca eski grafiği temizle, yoksa üst üste binerler
+      if (langChart) langChart.destroy();
+
+      langChart = new Chart(document.getElementById("langChart"), {
+        type: "doughnut",
+        data: {
+          labels: labels,
+          datasets: [{
+            data: values,
+            backgroundColor: colors,
+            borderColor: "#161b22",       // dilimler arası çizgi = kart rengi
+            borderWidth: 3
+          }]
+        },
+        options: {
+          maintainAspectRatio: false,     // .chart-wrap yüksekliğine uy
+          cutout: "60%",                  // ortadaki boşluğun büyüklüğü
+          plugins: {
+            legend: {
+              position: "right",
+              labels: { color: "#e6edf3", boxWidth: 12, padding: 12 }
+            },
+            tooltip: {
+              callbacks: {                // üzerine gelince: "Python: 4 repo (%40)"
+                label: (ctx) => {
+                  const total = values.reduce((a, b) => a + b, 0);
+                  const pct = Math.round(ctx.parsed / total * 100);
+                  return ` ${ctx.label}: ${ctx.parsed} repo (%${pct})`;
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // ===== 5a) En popüler repoları seç =====
+    function getTopRepos(repos, count = 5) {
+      return repos
+        .filter(repo => !repo.fork)                    // sadece kendi repoların
+        .sort((a, b) =>
+          b.stargazers_count - a.stargazers_count ||   // 1. kriter: yıldız (çoktan aza)
+          new Date(b.updated_at) - new Date(a.updated_at)  // eşitse: en yeni güncellenen
+        )
+        .slice(0, count);                              // ilk 5'i al
+    }
+
+    // ===== 5b) Tarihi Türkçe yaz: "12 Ara 2026" =====
+    function formatDate(isoString) {
+      return new Date(isoString).toLocaleDateString("tr-TR", {
+        day: "numeric", month: "short", year: "numeric"
+      });
+    }
+
+    // ===== 5c) Repo kartlarını çiz =====
+    function renderTopRepos(repos) {
+      const box = document.getElementById("top-repos");
+      const top = getTopRepos(repos);
+
+      if (top.length === 0) {
+        box.innerHTML = `<h2>En Popüler Repolar</h2><p class="placeholder">Henüz repo yok.</p>`;
+        return;
+      }
+
+      // Her repo için bir HTML kartı üret, sonra hepsini birleştir
+      const cards = top.map(repo => {
+        const lang  = repo.language || "Diğer";
+        const color = LANG_COLORS[lang] || "#6e7681";
+        const desc  = repo.description || "Açıklama eklenmemiş.";
+
+        return `
+          <article class="repo">
+            <a class="repo-name" href="${repo.html_url}" target="_blank" rel="noopener">
+              ${escapeHTML(repo.name)}
+            </a>
+            <p class="repo-desc">${escapeHTML(desc)}</p>
+            <div class="repo-meta">
+              <span><span class="lang-dot" style="background:${color}"></span>${escapeHTML(lang)}</span>
+              <span>⭐ ${repo.stargazers_count}</span>
+              <span>🍴 ${repo.forks_count}</span>
+              <span>🕒 ${formatDate(repo.updated_at)}</span>
+            </div>
+          </article>
+        `;
+      }).join("");     // diziyi tek bir string'e çevir
+
+      box.innerHTML = `
+        <h2>En Popüler Repolar</h2>
+        <div class="repo-list">${cards}</div>
+      `;
+    }
+
+    // ===== 2 + 6) Ana fonksiyon: önce cache, gerekirse API =====
+    async function loadData(forceRefresh = false) {
+      const cache = readCache();
+      const isFresh = cache && (Date.now() - cache.time < CACHE_TTL);
+
+      // 1) Cache taze ise API'ye hiç gitme
+      if (isFresh && !forceRefresh) {
+        renderAll(cache.user, cache.repos);
+        setStatus(`${cache.repos.length} repo · Son güncelleme: ${timeAgo(cache.time)} (cache)`);
+        return;
+      }
+
+      // 2) Cache yok, eski ya da "Yenile"ye basıldı: API'den çek
+      const button = document.getElementById("refresh");
+      button.disabled = true;
+      setStatus("GitHub'dan güncel veri çekiliyor...");
+
+      try {
+        // İki isteği AYNI ANDA gönder, ikisi de bitince devam et
+        const [user, repos] = await Promise.all([
+          getJSON(`${API}/users/${USERNAME}`),
+          getJSON(`${API}/users/${USERNAME}/repos?per_page=100`)
+        ]);
+
+        writeCache(user, repos);
+        renderAll(user, repos);
+        setStatus(`${repos.length} repo · Son güncelleme: az önce`);
+
+      } catch (error) {
+        console.error("❌ Veri çekilemedi:", error);
+
+        // 3) API başarısız ama elimizde ESKİ cache var: boş sayfa yerine onu göster
+        if (cache) {
+          renderAll(cache.user, cache.repos);
+          setStatus(`⚠️ ${error.message} Şimdilik ${timeAgo(cache.time)} kaydedilen veri gösteriliyor.`, true);
+        } else {
+          setStatus(`⚠️ ${error.message}`, true);
+          document.querySelectorAll(".placeholder").forEach(p => p.textContent = "Veri yüklenemedi.");
+        }
+      } finally {
+        button.disabled = false;                  // başarılı da olsa hatalı da olsa butonu aç
+      }
+    }
+
+    // "Yenile" butonu: cache'i atla, API'den taze veri çek
+    document.getElementById("refresh").addEventListener("click", () => loadData(true));
+
+    // Sayfa açılınca çalıştır
+    loadData();
+  </script>
+</body>
+</html>
